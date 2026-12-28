@@ -56,15 +56,28 @@ dialog{padding:18px}.dayhead,.entry{padding:12px}.tabs button{height:40px}
 }
 @media(max-width:380px){header>div{font-size:15px}#files{font-size:0;gap:0}.subject{font-size:18px}.legend{display:grid;grid-template-columns:1fr 1fr}.demo{grid-column:span 2}.tabs button{font-size:11px}.toolbar>button{font-size:13px}}
 .syncbar{margin:12px 0;font-size:13px;color:#526963}.syncbar button{color:#106950;font-size:13px;height:36px}.hero{margin-top:10px}#status{margin-left:0}#feedback{overflow-wrap:anywhere}
+#gate{display:grid;place-items:center;min-height:100vh;min-height:100svh;background:radial-gradient(ellipse at 10% 0,#ffdce9,transparent 65%),radial-gradient(ellipse at 90% 100%,#d1efe5,transparent 65%),#fffbf9;padding:18px}
+#loginForm{width:min(100%,395px);padding:30px 26px;box-shadow:0 15px 55px #53264110}
+#loginForm h1{font-size:25px;margin:14px 0 0}#loginForm p{margin:5px 0 22px}
+#loginForm .block{display:block;margin:14px 0;font-weight:600;font-size:14px}#loginForm input{font-weight:400}
+#signin{height:46px;margin-top:22px}#feedback:not(:empty){margin-top:14px;font-size:14px;color:#8c3942}
+.syncbar{flex-wrap:wrap}#exit{margin-left:auto}#status{flex:1;min-width:95px}
 </style>
-<header><div>
+<section id="gate">
+<form id="loginForm" class="card">
+<svg width="52" height="52" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#137961"/><path fill="white" d="M8 10q6-1 11 3v17q-5-4-11-3zm24 0q-6-1-11 3v17q5-4 11-3z"/></svg>
+<h1>Классный журнал</h1><p>Вход для учителя · 1 класс</p>
+<label class="block">Электронная почта<input required type="email" class="field" autocomplete="username" id="email"></label>
+<label class="block">Пароль<input required type="password" class="field" autocomplete="current-password" id="password"></label>
+<button id="signin" class="primary wide">Войти в журнал</button><div id="feedback" role="status"></div>
+</form></section><header hidden><div>
 <svg width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#137961"/><path fill="white" d="M8 10q6-1 11 3v17q-5-4-11-3zm24 0q-6-1-11 3v17q5-4 11-3z"/></svg>
 Классный журнал
 <nav><a href="#journal">Журнал</a><a href="#diary">Дневник</a></nav>
 <button class="push" id="files" aria-label="Данные журнала"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2z"/></svg>Данные журнала</button>
 </div></header>
-<main>
-<div class="row syncbar"><button id="cloud">Синхронизация</button><span id="status">Сохраняется в этом браузере</span></div>
+<main hidden>
+<div class="row syncbar"><button id="cloud">Синхронизация</button><span id="status">Подключение…</span><button id="exit">Выйти</button></div>
 <section id="journal">
 <div class="hero"><svg id="art" viewBox="0 0 300 120" aria-hidden="true"></svg>
 <div class="eyebrow">1 класс &nbsp; · &nbsp; 2026/27 учебный год</div>
@@ -89,18 +102,8 @@ dialog{padding:18px}.dayhead,.entry{padding:12px}.tabs button{height:40px}
 const $=id=>document.getElementById(id),subjects=['Математика','Русский язык','Окружающий мир','Литературное чтение','Английский язык','ИЗО','Физкультура','Труд (технология)','Музыка'],key='class-journal-v1',types={g:'Обычная',b:'Проверочная',r:'Контрольная',t:'Тест'},quarters=['I','II','III','IV'];
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const empty=()=>({version:1,students:[],books:{},next:1,demo:false});
-function sample(){
- let d=empty(); d.demo=true;
- for(let name of ['Алексеева Анна','Белов Артём','Васильева София','Громов Максим','Иванова Алиса','Козлов Михаил','Морозова Ева','Петров Иван','Соколова Мария','Фёдоров Лев'])d.students.push({id:d.next++,name});
- subjects.forEach((_,s)=>{
- let b=d.books[s+'-0']={count:14,labels:{},marks:{}};
- d.students.forEach(({id},i)=>[...'545 45455 |45 543554 |55454 5 5 |3434 5434 |5 5554555 |43454 454 |554 55455 |45Н4445 5 |545555 54 |454 34554 '.split('|')[i]].forEach((v,j)=>{
- if(v!=' ')b.marks[id+'-'+j]=[(s&&v!='Н'?String(3+(+v+s+i+j)%3):v),j==2?'b':j==6?'r':j==4?'t':'g']
- }))});return d
-}
 let data,s=0,q=0,b;
 function error(msg){$('status').className='error';$('status').textContent=msg}
-try{data=JSON.parse(localStorage.getItem(key))||sample()}catch{data=sample();error('Хранилище недоступно. Скачайте копию перед выходом.')}
 function validate(d){let valid=x=>x&&x.constructor===Object,ids=new Set();
  if(!valid(d)||d.version!==1||!Array.isArray(d.students)||!valid(d.books)||!Number.isSafeInteger(d.next)||d.next<1||typeof d.demo!='boolean')throw Error();
  if(d.schedule&&(!Array.isArray(d.schedule)||d.schedule.length!==7||d.schedule.some(row=>!Array.isArray(row)||row.length>7||row.some(n=>n!==null&&(!Number.isInteger(n)||!activities[n])))))throw Error();
@@ -115,15 +118,13 @@ function validate(d){let valid=x=>x&&x.constructor===Object,ids=new Set();
 }
 function downloadJournal(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='journal-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function save(){
- if(auth&&(rev||dirty)){
- edits++;dirty=true;pending();label(conflict?'⚠ Две версии':'Отправка…');$('modal').close();render();sync();return
- }
- try{localStorage.setItem(key,JSON.stringify(data));$('status').className='';$('status').textContent='✓ Сохранено в этом браузере'}catch{error('Не сохранено. Скачайте копию журнала.')}
- $('modal').close();render()
+ if(!ready||!auth)return;
+ edits++;dirty=true;pending();label(conflict?'⚠ Две версии':'Отправка…');$('modal').close();render();sync()
 }
 subjects.forEach((name,i)=>$('subject').add(new Option(name,i)));
 $('subject').onchange=e=>{s=+e.target.value;render();$('sheet').scrollLeft=0};
 function render(){
+ if(!ready)return;
  artwork();route();
  $('heading').textContent=subjects[s];$('demo').style.display=data.demo?'':'none';
  $('tabs').innerHTML=quarters.map((v,i)=>'<button class="'+(q==i?'active':'')+'" onclick="q='+i+';render()">'+v+' четверть</button>').join('');
@@ -179,6 +180,7 @@ $('add').onclick=()=>{if(!data.demo)return edit();modal('Добавить уче
 $('lesson').onclick=()=>{if(b.count>=500)return alert('Достигнут предел в 500 уроков');b.count++;save();$('sheet').scrollLeft=$('sheet').scrollWidth};
 
 
+
 function artwork(){
  const month=new Date().getMonth(),season=Math.floor(((month+1)%12)/3);
  const symbols=['M-9 0H9M0-9V9M-6-6L6 6M-6 6L6-6','M0 0C-18-15 18-15 0 0C15-18 15 18 0 0C18 15-18 15 0 0C-15 18-15-18 0 0','M0-9V9M-9 0H9M-6-6L6 6M-6 6L6-6','M-7 8Q-12-6 8-9Q10 7-7 8L1 0'];
@@ -209,6 +211,7 @@ let start=monday(new Date()),student=0;
 function day(i){let d=new Date(start);d.setDate(d.getDate()+i);return iso(d)}
 function shift(n){start=n?monday(new Date(day(n*7)+'T12:00')):monday(new Date());diary()}
 function route(){
+ if(!ready)return;
  const show=location.hash=='#diary';
  $('journal').hidden=show;$('diary').hidden=!show;$('hint').hidden=show;
  document.querySelectorAll('nav a').forEach((a,i)=>a.classList.toggle('active',i===+show));
@@ -311,8 +314,13 @@ function photoEditor(st){
 }
 
 $('files').onclick=()=>{
- modal('Данные журнала','<p>Без синхронизации данные хранятся в браузере и при очистке исчезнут. При подключении облака изменения доступны на других устройствах под той же почтой. Скачивайте копию для переноса и восстановления. Храните файл в защищённом месте.</p><button id="download" class="wide primary">Скачать копию журнала</button><button class="wide" onclick="$(\'upload\').click()">Загрузить копию</button>');
- $('download').onclick=downloadJournal
+ modal('Данные журнала','<p>Облачный журнал доступен только учителю. Скачивайте копию для переноса и восстановления. Храните файл в защищённом месте.</p><button id="download" class="wide primary">Скачать копию журнала</button><button class="wide" onclick="$(\'upload\').click()">Загрузить копию</button>');
+ $('download').onclick=downloadJournal;
+ try{const old=localStorage.getItem(key);if(old){
+ const btn=document.createElement('button');btn.className='wide';btn.textContent='Скачать прежнюю локальную копию';
+ btn.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([old],{type:'application/json'}));a.download='journal-local.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+ $('modal').append(btn)
+ }}catch{}
 };
 $('upload').onchange=async e=>{
  let file=e.target.files[0];if(!file)return;e.target.value='';
@@ -324,19 +332,27 @@ $('upload').onchange=async e=>{
 window.onresize=()=>{if(matchMedia('(max-width:800px)').matches!==small){small=!small;render()}};
 let small=matchMedia('(max-width:800px)').matches;
 
+
 const base='https://xzupkmblthomharhaosv.supabase.co',publicKey='sb_publishable_BdJCgwaac1Rr928qM0hhhg_WdeJIrej';
+let auth=null,rev=0,dirty=false,busy=false,conflict=false,edits=0,ready=false;
 const sessionKey=key+'-session',cacheKey=key+'-pending';
-let auth=null,rev=0,dirty=false,busy=false,conflict=false,edits=0,offline=false;
 const label=msg=>{$('cloud').textContent=msg};
 function info(msg){$('status').className='';$('status').textContent=msg}
 function remember(a){
- auth={access:a.access_token,refresh:a.refresh_token,expires:a.expires_at||Math.floor(Date.now()/1000)+a.expires_in,id:a.user.id,email:a.user.email};
- localStorage.setItem(sessionKey,JSON.stringify(auth))
+ auth={access:a.access_token,refresh:a.refresh_token,expires:a.expires_at||Math.floor(Date.now()/1000)+a.expires_in,id:a.user.id}
 }
 async function request(path,method='GET',body,access){
- const res=await fetch(base+path,{method,headers:{apikey:publicKey,'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access,Prefer:'return=representation'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),18000);
+ try{
+ const headers={apikey:publicKey};
+
+ if(body)headers['Content-Type']='application/json';
+ if(access)headers.Authorization='Bearer '+access;
+ if(method==='PATCH')headers.Prefer='return=representation';
+ const res=await fetch(base+path,{method,headers,cache:'no-store',body:body?JSON.stringify(body):undefined,signal:abort.signal});
  if(!res.ok)throw Object.assign(new Error('http'),{status:res.status});
- return res.status===204?null:res.json()
+ return res.status===204?null:await res.json()
+ }finally{clearTimeout(timer)}
 }
 async function rows(query,method,body){
  if(auth.expires*1000<Date.now()+60000){
@@ -346,107 +362,110 @@ async function rows(query,method,body){
  return request('/rest/v1/class_journal?'+query,method,body,auth.access)
 }
 function applyRemote(row){
- if(!row?.payload||row.payload.version!==1||!Array.isArray(row.payload.students))throw Error('unknown data');
- validate(row.payload);data=row.payload;rev=row.rev;dirty=false;conflict=false;
- localStorage.removeItem(cacheKey);render();label('✓ В облаке');info('Синхронизировано')
+ try{validate(row.payload)}catch{throw Error('format')}
+ data=row.payload;rev=row.rev;dirty=false;conflict=false;
+ render();label('✓ В облаке');info('Синхронизировано')
 }
-function pending(){
- try{localStorage.setItem(cacheKey,JSON.stringify({id:auth.id,rev,data}));info('Сохранено на устройстве. Отправляем…')}
- catch{error('Нет места для локальной копии. Не закрывайте страницу до отправки.')}
+function pending(){info('Отправляем изменения… Не закрывайте вкладку.')}
+function describe(e){
+ if(e.message==='format')return 'Не удалось прочитать формат журнала. Данные в облаке не изменены.';
+ if(e.message==='denied')return 'Этот аккаунт не имеет доступа к журналу учителя.';
+ if(e.status===401||e.status===403)return 'Нет доступа. Войдите снова с учётной записью учителя.';
+ if(e.status===429)return 'Слишком много запросов. Попробуйте через минуту.';
+ if(e.status)return 'Ошибка сервера ('+e.status+').';
+ if(e.name==='AbortError')return 'Сервер не ответил за 18 секунд.';
+ if(e instanceof TypeError&&/fetch|network|load failed|internet/i.test(e.message))return 'Не удалось подключиться к Supabase. Проверьте интернет и VPN.';
+ return 'Ошибка обработки данных. Обновите страницу после сохранения копии.'
+}
+function collision(){
+ conflict=true;label('⚠ Две версии');error('Есть изменения на другом устройстве. Выберите версию.')
 }
 async function sync(){
- if(!auth||busy||conflict||$('modal').open||document.hidden)return;
+ if(!ready||!auth||busy||conflict||$('modal').open||document.hidden)return;
  busy=true;
  try{
- const current=JSON.parse(localStorage.getItem(sessionKey)||'null');
- if(current?.id!==auth.id){label('Войти снова');return}
- auth=current;
  if(dirty){
  const generation=edits;
- const result=rev?await rows('select=rev&rev=eq.'+rev,'PATCH',{payload:data,rev:rev+1}):await rows('select=rev','POST',{payload:data,rev:1});
- if(!result.length){conflict=true;label('⚠ Две версии');error('Есть изменения на другом устройстве. Выберите версию.');return}
- rev=result[0].rev;
- if(generation===edits){dirty=false;localStorage.removeItem(cacheKey);label('✓ В облаке');info('Синхронизировано')}
- else pending()
+ const result=await rows('select=rev&rev=eq.'+rev,'PATCH',{payload:data,rev:rev+1});
+ if(!result.length){
+ const [remote]=await rows('select=rev,payload');
+ if(!remote)throw Error('denied');
+ if(stable(remote.payload)!==stable(data))return collision();
+ rev=remote.rev
+ }else rev=result[0].rev;
+ if(generation!==edits)return;
+ dirty=false;
  }else{
  const [row]=await rows('select=rev,payload&rev=gt.'+rev);
  if(dirty||$('modal').open)return;
- if(row)applyRemote(row);
- else if(!rev){offline=false;label('Начать синхронизацию');return}
- else {label('✓ В облаке');info('Синхронизировано')}
+ if(row)applyRemote(row)
  }
- offline=false
+ label('✓ В облаке');info('Синхронизировано')
  }catch(e){
- offline=true;
- if(e.status===409){conflict=true;label('⚠ Две версии')}
- else if([400,401,403].includes(e.status)){label('Войти снова');error('Проверьте вход в облако.')}
- else{label('Нет связи');error('Нет связи с облаком. Повторим автоматически.')}
+ if([400,401,403].includes(e.status)||e.message==='denied'){lock('Войдите снова для проверки доступа.');return}
+ label('Повторить');error(describe(e)+(dirty?' Изменения ещё не отправлены.':'')+' Повторим автоматически.')
  }finally{busy=false}
 }
-function login(){
- modal('Синхронизация',`<p>Используйте одну учётную запись журнала на телефоне и компьютере. Локальный журнал останется доступен после выхода.</p>
- <form id="loginForm"><label class="block">Почта<input required type="email" class="field" autocomplete="username" id="email"></label>
- <label class="block">Пароль журнала<input required type="password" class="field" autocomplete="current-password" id="password"></label>
- <button class="wide primary">Войти</button></form><p id="feedback" role="status">Первый вход? Владелец проекта может создать пользователя в Supabase → Authentication → Users.</p>`);
- $('loginForm').onsubmit=async e=>{
+function stable(x){return JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)}
+function lock(msg=''){
+ ready=false;auth=null;$('modal').close();$('modal').innerHTML='';
+ document.querySelector('main').hidden=true;document.querySelector('header').hidden=true;
+ $('sheet').innerHTML='';$('days').innerHTML='';$('pupil').innerHTML='';
+ $('gate').hidden=false;$('feedback').textContent=msg;$('password').value='';
+ if(!dirty){data=null;b=null;rev=0}
+}
+$('loginForm').onsubmit=async e=>{
  e.preventDefault();if(busy)return;busy=true;
- const form=e.target,feedback=$('feedback');
+ const submit=$('signin');submit.disabled=true;
  try{
- feedback.textContent='Подключение…';
+ $('feedback').textContent='Проверяем доступ…';
  const a=await request('/auth/v1/token?grant_type=password','POST',{email:$('email').value.trim(),password:$('password').value});
- if(!form.isConnected||!$('modal').open)return;
- const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
- if((cached&&cached.id!==a.user.id)||(auth&&auth.id!==a.user.id)){feedback.textContent='Сначала завершите синхронизацию предыдущего аккаунта.';return}
- remember(a);$('modal').close();rev=0;conflict=false;
- if(cached){data=cached.data;rev=cached.rev;dirty=true;render()}
+ $('password').value='';remember(a);
+ const [row]=await rows('select=rev,payload');
+ if(!row)throw Error('denied');
  if(!dirty){
- label('Подключение…');const [row]=await rows('select=rev,payload');
- if(row)applyRemote(row);
- else startCloud()
+ let cached=null;
+ try{cached=JSON.parse(localStorage.getItem(cacheKey)||'null')}catch{}
+ if(cached?.id===auth.id&&cached.data){
+ validate(cached.data);data=cached.data;rev=cached.rev;dirty=true;edits++;try{localStorage.removeItem(cacheKey)}catch{}
  }
- }catch(e){if($('modal').open)feedback.textContent=e.status===400?'Проверьте почту, пароль и подтверждение аккаунта.':'Не удалось войти. Проверьте соединение.';else label('Повторить вход')}
- finally{busy=false;if(dirty)sync()}
  }
-}
-function startCloud(){
- label('Начать синхронизацию');
- modal('Первое подключение','<p>Облачный журнал пока пуст. Перенести в него этот класс, фотографии, оценки, расписание и задания? Они будут доступны на устройствах с этой учётной записью.</p><button class="wide primary" id="transfer">Перенести в облако</button><button class="wide" onclick="logout()">Остаться на устройстве</button>');
- $('transfer').onclick=()=>{dirty=true;save()}
-}
+ ready=true;
+ if(dirty){
+ render();
+ if(rev!==row.rev&&stable(data)!==stable(row.payload))collision();
+ else if(stable(data)===stable(row.payload))applyRemote(row);
+ else pending()
+ }else applyRemote(row);
+ $('gate').hidden=true;document.querySelector('header').hidden=false;document.querySelector('main').hidden=false;
+ $('email').value='';$('feedback').textContent='';
+ }catch(e){lock(e.status===400?'Проверьте почту и пароль учителя.':describe(e))}
+ finally{submit.disabled=false;busy=false;if(ready&&dirty)sync()}
+};
 function logout(){
- if(busy||dirty)return;
- const old=auth;auth=null;rev=0;conflict=false;localStorage.removeItem(sessionKey);
- request('/auth/v1/logout?scope=local','POST',null,old.access).catch(()=>{});
- data=JSON.parse(localStorage.getItem(key)||'null')||sample();$('modal').close();render();label('Синхронизация');info('Локальный журнал')
+ if(busy){info('Идёт обмен с сервером. Повторите выход через несколько секунд.');return}
+ if(dirty&&!confirm('Изменения не отправлены. Скачать резервную копию и выйти?'))return;
+ if(dirty)downloadJournal();
+ const token=auth.access;dirty=false;conflict=false;lock('Вы вышли из журнала.');
+ request('/auth/v1/logout?scope=local','POST',null,token).catch(()=>{})
 }
+$('exit').onclick=logout;
 function cloudMenu(){
  if(busy){info('Подключение…');return}
- if(!auth||$('cloud').textContent.includes('вход')||$('cloud').textContent==='Войти снова')return login();
  if(conflict){
- modal('Две версии журнала','<p>С другого устройства уже сохранили изменения. Чтобы не потерять свои правки, скачайте их копию. После этого можно открыть версию из облака и повторить нужные правки.</p><button class="wide" id="backupLocal">Скачать мою версию</button><button disabled class="wide primary" id="acceptRemote">Открыть облачную версию</button>');
+ modal('Две версии журнала','<p>С другого устройства уже сохранили изменения. Скачайте копию своих правок, затем откройте облачную версию.</p><button class="wide" id="backupLocal">Скачать мою версию</button><button disabled class="wide primary" id="acceptRemote">Открыть облачную версию</button>');
  $('backupLocal').onclick=()=>{downloadJournal();$('acceptRemote').disabled=false};
- $('acceptRemote').onclick=async()=>{if(busy)return;busy=true;try{const [row]=await rows('select=rev,payload');applyRemote(row);$('modal').close()}catch{error('Не удалось получить данные.')}finally{busy=false}};return
+ $('acceptRemote').onclick=async()=>{if(busy)return;busy=true;try{const [row]=await rows('select=rev,payload');applyRemote(row);$('modal').close()}catch(e){error(describe(e))}finally{busy=false}};return
  }
- if(!rev&&!dirty&&!offline&&$('cloud').textContent==='Начать синхронизацию')return startCloud();
- modal('Синхронизация','<p>'+esc(auth.email)+'</p><p>'+esc($('status').textContent)+'</p><button class="wide primary" id="retry">Обновить сейчас</button>'+(dirty?'':'<button class="wide" onclick="logout()">Выйти на этом устройстве</button>'));
+ modal('Вероника · Учитель','<p>'+esc($('status').textContent)+'</p><button class="wide primary" id="retry">Обновить сейчас</button><button class="wide" onclick="logout()">Выйти на этом устройстве</button>');
  $('retry').onclick=()=>{$('modal').close();sync()}
 }
 $('cloud').onclick=cloudMenu;
-function boot(){
- try{
- auth=JSON.parse(localStorage.getItem(sessionKey)||'null');
- if(auth){
- const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
- if(cached?.id===auth.id){data=cached.data;rev=cached.rev;dirty=true}
- label('Подключение…');sync()
- }
- }catch{error('Нет доступа к хранилищу браузера')}
- render()
-}
+try{localStorage.removeItem(sessionKey)}catch{}
 setInterval(sync,5000);
 window.addEventListener('online',sync);
 document.addEventListener('visibilitychange',sync);
-
-boot();
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+window.addEventListener('pageshow',e=>{if(e.persisted)lock()});
 </script>
 </html>
