@@ -55,6 +55,7 @@ input,textarea,select,#pupil{font-size:16px}.toolbar{gap:8px;margin-bottom:12px}
 dialog{padding:18px}.dayhead,.entry{padding:12px}.tabs button{height:40px}
 }
 @media(max-width:380px){header>div{font-size:15px}#files{font-size:0;gap:0}.subject{font-size:18px}.legend{display:grid;grid-template-columns:1fr 1fr}.demo{grid-column:span 2}.tabs button{font-size:11px}.toolbar>button{font-size:13px}}
+.syncbar{margin:12px 0;font-size:13px;color:#526963}.syncbar button{color:#106950;font-size:13px;height:36px}.hero{margin-top:10px}#status{margin-left:0}#feedback{overflow-wrap:anywhere}
 </style>
 <header><div>
 <svg width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#137961"/><path fill="white" d="M8 10q6-1 11 3v17q-5-4-11-3zm24 0q-6-1-11 3v17q5-4 11-3z"/></svg>
@@ -63,6 +64,7 @@ dialog{padding:18px}.dayhead,.entry{padding:12px}.tabs button{height:40px}
 <button class="push" id="files" aria-label="Данные журнала"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2z"/></svg>Данные журнала</button>
 </div></header>
 <main>
+<div class="row syncbar"><button id="cloud">Синхронизация</button><span id="status">Сохраняется в этом браузере</span></div>
 <section id="journal">
 <div class="hero"><svg id="art" viewBox="0 0 300 120" aria-hidden="true"></svg>
 <div class="eyebrow">1 класс &nbsp; · &nbsp; 2026/27 учебный год</div>
@@ -79,7 +81,7 @@ dialog{padding:18px}.dayhead,.entry{padding:12px}.tabs button{height:40px}
 <div class="row week"><button aria-label="Предыдущая неделя" onclick="shift(-1)">←</button><strong id="range"></strong><button aria-label="Следующая неделя" onclick="shift(1)">→</button><input aria-label="Выбрать неделю" type="date" class="field" id="weekDate"><button onclick="shift(0)">Сегодня</button></div>
 <p>Нажмите на урок, чтобы записать задание для класса. Оценки выбранного ученика появятся здесь после указания даты в журнале.</p>
 <div id="days"></div></section>
-<div class="row foot"><span id="hint">Нажмите на ячейку для оценки, на имя — для правки, на номер урока — для даты или удаления.</span><span id="status">Сохраняется в этом браузере</span></div>
+<div class="row foot"><span id="hint">Нажмите на ячейку для оценки, на имя — для правки, на номер урока — для даты или удаления.</span></div>
 </main>
 <dialog id="modal"></dialog><input hidden type="file" id="upload" accept=".json">
 <script>
@@ -99,7 +101,23 @@ function sample(){
 let data,s=0,q=0,b;
 function error(msg){$('status').className='error';$('status').textContent=msg}
 try{data=JSON.parse(localStorage.getItem(key))||sample()}catch{data=sample();error('Хранилище недоступно. Скачайте копию перед выходом.')}
+function validate(d){let valid=x=>x&&x.constructor===Object,ids=new Set();
+ if(!valid(d)||d.version!==1||!Array.isArray(d.students)||!valid(d.books)||!Number.isSafeInteger(d.next)||d.next<1||typeof d.demo!='boolean')throw Error();
+ if(d.schedule&&(!Array.isArray(d.schedule)||d.schedule.length!==7||d.schedule.some(row=>!Array.isArray(row)||row.length>7||row.some(n=>n!==null&&(!Number.isInteger(n)||!activities[n])))))throw Error();
+ if(d.tasks&&(!valid(d.tasks)||Object.entries(d.tasks).some(([k,v])=>!/^\d{4}-\d\d-\d\d:(?:[0-9]|1[0-2]):[0-6]$/.test(k)||typeof v!=='string')))throw Error();
+ if(d.students.some(st=>st.photo&&(!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(st.photo))))throw Error();
+ for(let {name,id} of d.students){if(typeof name!='string'||!name.trim()||!Number.isSafeInteger(id)||id<1||id>=d.next||ids.has(id))throw Error();ids.add(id)}
+ for(let [k,v] of Object.entries(d.books)){
+ if(!/^[0-8]-[0-3]$/.test(k)||!valid(v.marks)||!valid(v.labels)||!Number.isInteger(v.count)||v.count<0||v.count>500||Object.values(v.labels).some(x=>typeof x!='string'))throw Error();
+ if(v.dates&&(!valid(v.dates)||Object.values(v.dates).some(x=>typeof x!=='string')))throw Error();
+ for(let [pos,m] of Object.entries(v.marks))if(!/^\d+-(end|\d+)$/.test(pos)||!Array.isArray(m)||!['1','2','3','4','5','Н'].includes(m[0])||!['g','r','b','t'].includes(m[1]))throw Error()
+ }
+}
+function downloadJournal(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='journal-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function save(){
+ if(auth&&(rev||dirty)){
+ edits++;dirty=true;pending();label(conflict?'⚠ Две версии':'Отправка…');$('modal').close();render();sync();return
+ }
  try{localStorage.setItem(key,JSON.stringify(data));$('status').className='';$('status').textContent='✓ Сохранено в этом браузере'}catch{error('Не сохранено. Скачайте копию журнала.')}
  $('modal').close();render()
 }
@@ -159,6 +177,7 @@ function edit(id,reset=false){
 $('demo').onclick=()=>edit(null,true);
 $('add').onclick=()=>{if(!data.demo)return edit();modal('Добавить учеников','<p>Сейчас открыт пример журнала.</p><button class="wide primary" onclick="edit(null,true)">Начать со своего списка</button><button class="wide" onclick="edit()">Добавить к примеру</button>')};
 $('lesson').onclick=()=>{if(b.count>=500)return alert('Достигнут предел в 500 уроков');b.count++;save();$('sheet').scrollLeft=$('sheet').scrollWidth};
+
 
 function artwork(){
  const month=new Date().getMonth(),season=Math.floor(((month+1)%12)/3);
@@ -292,28 +311,142 @@ function photoEditor(st){
 }
 
 $('files').onclick=()=>{
- modal('Данные журнала','<p>Фотографии, задания и оценки хранятся только в этом браузере. При очистке данных сайта они исчезнут. Скачивайте копию для переноса и восстановления. Храните файл в защищённом месте.</p><button id="download" class="wide primary">Скачать копию журнала</button><button class="wide" onclick="$(\'upload\').click()">Загрузить копию</button>');
- $('download').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='journal-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+ modal('Данные журнала','<p>Без синхронизации данные хранятся в браузере и при очистке исчезнут. При подключении облака изменения доступны на других устройствах под той же почтой. Скачивайте копию для переноса и восстановления. Храните файл в защищённом месте.</p><button id="download" class="wide primary">Скачать копию журнала</button><button class="wide" onclick="$(\'upload\').click()">Загрузить копию</button>');
+ $('download').onclick=downloadJournal
 };
 $('upload').onchange=async e=>{
  let file=e.target.files[0];if(!file)return;e.target.value='';
  try{
- let d=JSON.parse(await file.text()),valid=x=>x&&x.constructor===Object,ids=new Set();
- if(!valid(d)||d.version!==1||!Array.isArray(d.students)||!valid(d.books)||!Number.isSafeInteger(d.next)||d.next<1||typeof d.demo!='boolean')throw Error();
- if(d.schedule&&(!Array.isArray(d.schedule)||d.schedule.length!==7||d.schedule.some(row=>!Array.isArray(row)||row.length>7||row.some(n=>n!==null&&(!Number.isInteger(n)||!activities[n])))))throw Error();
- if(d.tasks&&(!valid(d.tasks)||Object.entries(d.tasks).some(([k,v])=>!/^\d{4}-\d\d-\d\d:(?:[0-9]|1[0-2]):[0-6]$/.test(k)||typeof v!=='string')))throw Error();
- if(d.students.some(st=>st.photo&&(!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(st.photo))))throw Error();
- for(let {name,id} of d.students){if(typeof name!='string'||!name.trim()||!Number.isSafeInteger(id)||id<1||id>=d.next||ids.has(id))throw Error();ids.add(id)}
- for(let [k,v] of Object.entries(d.books)){
- if(!/^[0-8]-[0-3]$/.test(k)||!valid(v.marks)||!valid(v.labels)||!Number.isInteger(v.count)||v.count<0||v.count>500||Object.values(v.labels).some(x=>typeof x!='string'))throw Error();
- if(v.dates&&(!valid(v.dates)||Object.values(v.dates).some(x=>typeof x!=='string')))throw Error();
- for(let [pos,m] of Object.entries(v.marks))if(!/^\d+-(end|\d+)$/.test(pos)||!Array.isArray(m)||!['1','2','3','4','5','Н'].includes(m[0])||!['g','r','b','t'].includes(m[1]))throw Error()
- }
+ let d=JSON.parse(await file.text());validate(d);
  if(confirm('Заменить весь текущий журнал данными из копии?')){data=d;save()}
  }catch{alert('Не удалось прочитать копию журнала. Выберите файл JSON, скачанный из журнала.')}
 };
 window.onresize=()=>{if(matchMedia('(max-width:800px)').matches!==small){small=!small;render()}};
 let small=matchMedia('(max-width:800px)').matches;
-render();
+
+const base='https://xzupkmblthomharhaosv.supabase.co',publicKey='sb_publishable_BdJCgwaac1Rr928qM0hhhg_WdeJIrej';
+const sessionKey=key+'-session',cacheKey=key+'-pending';
+let auth=null,rev=0,dirty=false,busy=false,conflict=false,edits=0,offline=false;
+const label=msg=>{$('cloud').textContent=msg};
+function info(msg){$('status').className='';$('status').textContent=msg}
+function remember(a){
+ auth={access:a.access_token,refresh:a.refresh_token,expires:a.expires_at||Math.floor(Date.now()/1000)+a.expires_in,id:a.user.id,email:a.user.email};
+ localStorage.setItem(sessionKey,JSON.stringify(auth))
+}
+async function request(path,method='GET',body,access){
+ const res=await fetch(base+path,{method,headers:{apikey:publicKey,'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access,Prefer:'return=representation'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
+ if(!res.ok)throw Object.assign(new Error('http'),{status:res.status});
+ return res.status===204?null:res.json()
+}
+async function rows(query,method,body){
+ if(auth.expires*1000<Date.now()+60000){
+ const fresh=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:auth.refresh});
+ remember(fresh)
+ }
+ return request('/rest/v1/class_journal?'+query,method,body,auth.access)
+}
+function applyRemote(row){
+ if(!row?.payload||row.payload.version!==1||!Array.isArray(row.payload.students))throw Error('unknown data');
+ validate(row.payload);data=row.payload;rev=row.rev;dirty=false;conflict=false;
+ localStorage.removeItem(cacheKey);render();label('✓ В облаке');info('Синхронизировано')
+}
+function pending(){
+ try{localStorage.setItem(cacheKey,JSON.stringify({id:auth.id,rev,data}));info('Сохранено на устройстве. Отправляем…')}
+ catch{error('Нет места для локальной копии. Не закрывайте страницу до отправки.')}
+}
+async function sync(){
+ if(!auth||busy||conflict||$('modal').open||document.hidden)return;
+ busy=true;
+ try{
+ const current=JSON.parse(localStorage.getItem(sessionKey)||'null');
+ if(current?.id!==auth.id){label('Войти снова');return}
+ auth=current;
+ if(dirty){
+ const generation=edits;
+ const result=rev?await rows('select=rev&rev=eq.'+rev,'PATCH',{payload:data,rev:rev+1}):await rows('select=rev','POST',{payload:data,rev:1});
+ if(!result.length){conflict=true;label('⚠ Две версии');error('Есть изменения на другом устройстве. Выберите версию.');return}
+ rev=result[0].rev;
+ if(generation===edits){dirty=false;localStorage.removeItem(cacheKey);label('✓ В облаке');info('Синхронизировано')}
+ else pending()
+ }else{
+ const [row]=await rows('select=rev,payload&rev=gt.'+rev);
+ if(dirty||$('modal').open)return;
+ if(row)applyRemote(row);
+ else if(!rev){offline=false;label('Начать синхронизацию');return}
+ else {label('✓ В облаке');info('Синхронизировано')}
+ }
+ offline=false
+ }catch(e){
+ offline=true;
+ if(e.status===409){conflict=true;label('⚠ Две версии')}
+ else if([400,401,403].includes(e.status)){label('Войти снова');error('Проверьте вход в облако.')}
+ else{label('Нет связи');error('Нет связи с облаком. Повторим автоматически.')}
+ }finally{busy=false}
+}
+function login(){
+ modal('Синхронизация',`<p>Используйте одну учётную запись журнала на телефоне и компьютере. Локальный журнал останется доступен после выхода.</p>
+ <form id="loginForm"><label class="block">Почта<input required type="email" class="field" autocomplete="username" id="email"></label>
+ <label class="block">Пароль журнала<input required type="password" class="field" autocomplete="current-password" id="password"></label>
+ <button class="wide primary">Войти</button></form><p id="feedback" role="status">Первый вход? Владелец проекта может создать пользователя в Supabase → Authentication → Users.</p>`);
+ $('loginForm').onsubmit=async e=>{
+ e.preventDefault();if(busy)return;busy=true;
+ const form=e.target,feedback=$('feedback');
+ try{
+ feedback.textContent='Подключение…';
+ const a=await request('/auth/v1/token?grant_type=password','POST',{email:$('email').value.trim(),password:$('password').value});
+ if(!form.isConnected||!$('modal').open)return;
+ const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
+ if((cached&&cached.id!==a.user.id)||(auth&&auth.id!==a.user.id)){feedback.textContent='Сначала завершите синхронизацию предыдущего аккаунта.';return}
+ remember(a);$('modal').close();rev=0;conflict=false;
+ if(cached){data=cached.data;rev=cached.rev;dirty=true;render()}
+ if(!dirty){
+ label('Подключение…');const [row]=await rows('select=rev,payload');
+ if(row)applyRemote(row);
+ else startCloud()
+ }
+ }catch(e){if($('modal').open)feedback.textContent=e.status===400?'Проверьте почту, пароль и подтверждение аккаунта.':'Не удалось войти. Проверьте соединение.';else label('Повторить вход')}
+ finally{busy=false;if(dirty)sync()}
+ }
+}
+function startCloud(){
+ label('Начать синхронизацию');
+ modal('Первое подключение','<p>Облачный журнал пока пуст. Перенести в него этот класс, фотографии, оценки, расписание и задания? Они будут доступны на устройствах с этой учётной записью.</p><button class="wide primary" id="transfer">Перенести в облако</button><button class="wide" onclick="logout()">Остаться на устройстве</button>');
+ $('transfer').onclick=()=>{dirty=true;save()}
+}
+function logout(){
+ if(busy||dirty)return;
+ const old=auth;auth=null;rev=0;conflict=false;localStorage.removeItem(sessionKey);
+ request('/auth/v1/logout?scope=local','POST',null,old.access).catch(()=>{});
+ data=JSON.parse(localStorage.getItem(key)||'null')||sample();$('modal').close();render();label('Синхронизация');info('Локальный журнал')
+}
+function cloudMenu(){
+ if(busy){info('Подключение…');return}
+ if(!auth||$('cloud').textContent.includes('вход')||$('cloud').textContent==='Войти снова')return login();
+ if(conflict){
+ modal('Две версии журнала','<p>С другого устройства уже сохранили изменения. Чтобы не потерять свои правки, скачайте их копию. После этого можно открыть версию из облака и повторить нужные правки.</p><button class="wide" id="backupLocal">Скачать мою версию</button><button disabled class="wide primary" id="acceptRemote">Открыть облачную версию</button>');
+ $('backupLocal').onclick=()=>{downloadJournal();$('acceptRemote').disabled=false};
+ $('acceptRemote').onclick=async()=>{if(busy)return;busy=true;try{const [row]=await rows('select=rev,payload');applyRemote(row);$('modal').close()}catch{error('Не удалось получить данные.')}finally{busy=false}};return
+ }
+ if(!rev&&!dirty&&!offline&&$('cloud').textContent==='Начать синхронизацию')return startCloud();
+ modal('Синхронизация','<p>'+esc(auth.email)+'</p><p>'+esc($('status').textContent)+'</p><button class="wide primary" id="retry">Обновить сейчас</button>'+(dirty?'':'<button class="wide" onclick="logout()">Выйти на этом устройстве</button>'));
+ $('retry').onclick=()=>{$('modal').close();sync()}
+}
+$('cloud').onclick=cloudMenu;
+function boot(){
+ try{
+ auth=JSON.parse(localStorage.getItem(sessionKey)||'null');
+ if(auth){
+ const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
+ if(cached?.id===auth.id){data=cached.data;rev=cached.rev;dirty=true}
+ label('Подключение…');sync()
+ }
+ }catch{error('Нет доступа к хранилищу браузера')}
+ render()
+}
+setInterval(sync,5000);
+window.addEventListener('online',sync);
+document.addEventListener('visibilitychange',sync);
+
+boot();
 </script>
 </html>
