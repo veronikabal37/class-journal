@@ -66,7 +66,7 @@ dialog{padding:18px}.dayhead,.entry{padding:12px}.tabs button{height:40px}
 <section id="gate">
 <form id="loginForm" class="card">
 <svg width="52" height="52" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#137961"/><path fill="white" d="M8 10q6-1 11 3v17q-5-4-11-3zm24 0q-6-1-11 3v17q5-4 11-3z"/></svg>
-<h1>Классный журнал</h1><p>Вход для учителя · 1 класс</p>
+<h1>Классный журнал</h1><p>Вход для учителя · 1 класс · 2.1</p>
 <label class="block">Электронная почта<input required type="email" class="field" autocomplete="username" id="email"></label>
 <label class="block">Пароль<input required type="password" class="field" autocomplete="current-password" id="password"></label>
 <button id="signin" class="primary wide">Войти в журнал</button><div id="feedback" role="status"></div>
@@ -178,6 +178,7 @@ function edit(id,reset=false){
 $('demo').onclick=()=>edit(null,true);
 $('add').onclick=()=>{if(!data.demo)return edit();modal('Добавить учеников','<p>Сейчас открыт пример журнала.</p><button class="wide primary" onclick="edit(null,true)">Начать со своего списка</button><button class="wide" onclick="edit()">Добавить к примеру</button>')};
 $('lesson').onclick=()=>{if(b.count>=500)return alert('Достигнут предел в 500 уроков');b.count++;save();$('sheet').scrollLeft=$('sheet').scrollWidth};
+
 
 
 
@@ -333,6 +334,7 @@ window.onresize=()=>{if(matchMedia('(max-width:800px)').matches!==small){small=!
 let small=matchMedia('(max-width:800px)').matches;
 
 
+
 const base='https://xzupkmblthomharhaosv.supabase.co',publicKey='sb_publishable_BdJCgwaac1Rr928qM0hhhg_WdeJIrej';
 let auth=null,rev=0,dirty=false,busy=false,conflict=false,edits=0,ready=false;
 const sessionKey=key+'-session',cacheKey=key+'-pending';
@@ -348,7 +350,7 @@ async function request(path,method='GET',body,access){
 
  if(body)headers['Content-Type']='application/json';
  if(access)headers.Authorization='Bearer '+access;
- if(method==='PATCH')headers.Prefer='return=representation';
+
  const res=await fetch(base+path,{method,headers,cache:'no-store',body:body?JSON.stringify(body):undefined,signal:abort.signal});
  if(!res.ok)throw Object.assign(new Error('http'),{status:res.status});
  return res.status===204?null:await res.json()
@@ -356,18 +358,19 @@ async function request(path,method='GET',body,access){
 }
 async function rows(query,method,body){
  if(auth.expires*1000<Date.now()+60000){
- const fresh=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:auth.refresh});
+ const fresh=await request('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:auth.refresh}).catch(e=>{if(e.status===400)throw Error('expired');throw e});
  remember(fresh)
  }
- return request('/rest/v1/class_journal?'+query,method,body,auth.access)
+ return request(query===null?'/rest/v1/rpc/save_class_journal':'/rest/v1/class_journal?'+query,method,body,auth.access)
 }
 function applyRemote(row){
  try{validate(row.payload)}catch{throw Error('format')}
  data=row.payload;rev=row.rev;dirty=false;conflict=false;
- render();label('✓ В облаке');info('Синхронизировано')
+ uncertain=null;render();confirmed()
 }
 function pending(){info('Отправляем изменения… Не закрывайте вкладку.')}
 function describe(e){
+ if(e.message==='unconfirmed')return 'Сервер не подтвердил версию.';
  if(e.message==='format')return 'Не удалось прочитать формат журнала. Данные в облаке не изменены.';
  if(e.message==='denied')return 'Этот аккаунт не имеет доступа к журналу учителя.';
  if(e.status===401||e.status===403)return 'Нет доступа. Войдите снова с учётной записью учителя.';
@@ -380,31 +383,66 @@ function describe(e){
 function collision(){
  conflict=true;label('⚠ Две версии');error('Есть изменения на другом устройстве. Выберите версию.')
 }
-async function sync(){
- if(!ready||!auth||busy||conflict||$('modal').open||document.hidden)return;
- busy=true;
- try{
- if(dirty){
- const generation=edits;
- const result=await rows('select=rev&rev=eq.'+rev,'PATCH',{payload:data,rev:rev+1});
- if(!result.length){
+let uncertain=null;
+function confirmed(){
+ label('✓ В облаке');
+ info('Версия '+rev+' · Проверено в '+new Date().toLocaleTimeString('ru-RU'))
+}
+function compareSnapshot(x){
+ const copy=structuredClone(x);
+ for(const [k,v] of Object.entries(copy.books)){
+ if(v.count===14&&!Object.keys(v.labels).length&&!Object.keys(v.marks).length&&!Object.keys(v.dates||{}).length)delete copy.books[k]
+ }
+ return stable(copy)
+}
+async function reconcile(){
  const [remote]=await rows('select=rev,payload');
  if(!remote)throw Error('denied');
- if(stable(remote.payload)!==stable(data))return collision();
- rev=remote.rev
- }else rev=result[0].rev;
- if(generation!==edits)return;
- dirty=false;
+ if(remote.rev===rev){uncertain=null;return false}
+ const value=compareSnapshot(remote.payload);
+ if(value===compareSnapshot(data)){
+ rev=remote.rev;dirty=false;uncertain=null;confirmed();return true
+ }
+ if(uncertain&&value===compareSnapshot(uncertain)){
+ rev=remote.rev;uncertain=null;return false
+ }
+ collision();return true
+}
+async function sync(){
+ if(!ready||!auth||busy||conflict||(!dirty&&($('modal').open||document.hidden)))return;
+ busy=true;
+ let again=false;
+ try{
+ if(dirty){
+ if(uncertain&&await reconcile())return;
+ const generation=edits;
+ uncertain=structuredClone(data);
+ let saved;
+ try{
+ saved=await rows(null,'POST',{expected:rev,snapshot:uncertain});
+ }catch(e){
+ if(e.status&&e.status<500)throw e;
+ if(await reconcile())return;
+ throw e
+ }
+ if(!Number.isSafeInteger(saved)||saved<=rev){
+ if(!await reconcile())throw Error('unconfirmed');
+ return
+ }
+ rev=saved;uncertain=null;
+ if(generation!==edits){again=true;return}
+ dirty=false
  }else{
  const [row]=await rows('select=rev,payload&rev=gt.'+rev);
- if(dirty||$('modal').open)return;
+ if(dirty){again=true;return}
+ if($('modal').open)return;
  if(row)applyRemote(row)
  }
- label('✓ В облаке');info('Синхронизировано')
+ confirmed()
  }catch(e){
- if([400,401,403].includes(e.status)||e.message==='denied'){lock('Войдите снова для проверки доступа.');return}
- label('Повторить');error(describe(e)+(dirty?' Изменения ещё не отправлены.':'')+' Повторим автоматически.')
- }finally{busy=false}
+ if([401,403].includes(e.status)||e.message==='denied'||e.message==='expired'){lock('Войдите снова для проверки доступа.');return}
+ label('Повторить');error(describe(e)+(dirty?' Сохранение не подтверждено.':'')+' Повторим автоматически.')
+ }finally{busy=false;if(again)queueMicrotask(sync)}
 }
 function stable(x){return JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v)}
 function lock(msg=''){
@@ -412,7 +450,7 @@ function lock(msg=''){
  document.querySelector('main').hidden=true;document.querySelector('header').hidden=true;
  $('sheet').innerHTML='';$('days').innerHTML='';$('pupil').innerHTML='';
  $('gate').hidden=false;$('feedback').textContent=msg;$('password').value='';
- if(!dirty){data=null;b=null;rev=0}
+ if(!dirty){uncertain=null;data=null;b=null;rev=0}
 }
 $('loginForm').onsubmit=async e=>{
  e.preventDefault();if(busy)return;busy=true;
@@ -462,7 +500,10 @@ function cloudMenu(){
 }
 $('cloud').onclick=cloudMenu;
 try{localStorage.removeItem(sessionKey)}catch{}
-setInterval(sync,5000);
+setInterval(sync,4000);
+window.addEventListener('focus',sync);
+$('modal').addEventListener('close',()=>{if(dirty)sync()});
+if(location.protocol==='https:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 window.addEventListener('online',sync);
 document.addEventListener('visibilitychange',sync);
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
